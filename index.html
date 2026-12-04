@@ -16,8 +16,12 @@
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;background:var(--bg);color:var(--ink)}
 body{font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
-.band{padding:clamp(18px,3vw,36px) max(4vw,16px);max-width:1240px;margin:0 auto}
-h1{font-size:20px;margin:0 0 12px;font-weight:600;color:var(--dim)}
+.band{padding:clamp(18px,3vw,36px) max(3vw,16px);max-width:1560px;margin:0 auto}
+.sr{position:absolute;left:-9999px}
+.top{padding-bottom:12px}
+.main{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:20px 32px;padding-top:0}
+.left{display:flex;flex-direction:column;gap:16px}
+.right{display:flex;flex-direction:column}
 h2{font-size:22px;margin:0 0 4px;font-weight:600}
 .sub{color:var(--dim);margin:0 0 14px;font-size:15px}
 form{display:flex;flex-wrap:wrap;gap:10px}
@@ -26,23 +30,28 @@ button{font:inherit;font-size:16px;min-height:46px;padding:0 18px;border-radius:
 button.go{background:var(--val);color:#000;border-color:var(--val);font-weight:600}
 button:hover{border-color:var(--val)}
 input:focus-visible,button:focus-visible{outline:2px solid var(--val);outline-offset:2px}
-#status{min-height:1.5em;margin:10px 0 0;color:var(--dim);font-size:14px}
+#status{min-height:1.5em;margin:6px 0 0;color:var(--dim);font-size:14px}
 #status.err{color:var(--alert)}
-.hero{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:24px 40px;align-items:center;border-top:1px solid var(--line)}
-.place{font-size:clamp(24px,3vw,34px);line-height:1.1;font-weight:600;margin:0;text-wrap:balance}
-.temp{display:flex;align-items:center;gap:8px;margin:6px 0}
-.temp b{font-size:clamp(72px,11vw,128px);line-height:1;color:var(--val);font-weight:300;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
-.temp svg{width:clamp(96px,13vw,150px);height:auto;flex:none}
-.cond{font-size:22px;margin:0}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px 32px;align-items:center}
+.place{font-size:clamp(20px,2vw,26px);line-height:1.2;font-weight:600;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.temp{display:flex;align-items:center;gap:8px}
+.temp b{font-size:clamp(64px,7vw,104px);line-height:1;color:var(--val);font-weight:300;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.temp svg{width:clamp(80px,8vw,120px);height:auto;flex:none}
+.cond{font-size:21px;margin:4px 0 0}
 .meta{color:var(--dim);margin:4px 0 0}
 .meta span{color:var(--val);white-space:nowrap}
-.clock{border-left:1px solid var(--line);padding-left:32px}
-.clock .day{color:var(--dim);font-size:18px}
-.clock .now{font-size:clamp(40px,6vw,64px);color:var(--val);line-height:1.05;font-variant-numeric:tabular-nums;white-space:nowrap}
-dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin:0}
-dl div{padding:12px 14px;box-shadow:1px 0 var(--line),0 1px var(--line)}
+.sun{display:flex;flex-wrap:wrap;gap:0 16px}
+.sun span{color:var(--dim)}
+.sun b{color:var(--val);font-weight:400;white-space:nowrap}
+.tz{font-size:14px}
+.clock{border-left:1px solid var(--line);padding-left:28px}
+.clock .day{color:var(--dim);font-size:17px}
+.clock .now{font-size:clamp(36px,4vw,56px);color:var(--val);line-height:1.05;font-variant-numeric:tabular-nums;white-space:nowrap}
+dl{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin:0}
+dl div{padding:10px 14px;box-shadow:1px 0 var(--line),0 1px var(--line)}
 dt{color:var(--dim);font-size:14px}
-dd{margin:0;font-size:19px;color:var(--val);font-variant-numeric:tabular-nums}
+dd{margin:0;font-size:18px;color:var(--val);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.alerts h2{font-size:19px}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px}
 .say{font-size:18px;margin:0 0 14px;color:var(--val)}
@@ -61,7 +70,7 @@ dd{margin:0;font-size:19px;color:var(--val);font-variant-numeric:tabular-nums}
 .walk .p i{display:block;width:60%;background:var(--sky);border-radius:3px 3px 0 0;min-height:2px}
 .walk .pc{color:var(--sky);font-variant-numeric:tabular-nums}
 .walk .t{color:var(--val)}
-#map{height:min(62vh,480px);border-radius:10px;border:1px solid var(--line);background:#111}
+#map{flex:1;min-height:380px;border-radius:10px;border:1px solid var(--line);background:#111}
 .rhud{display:flex;align-items:center;gap:12px;margin-top:10px;flex-wrap:wrap}
 .rhud #rtime{color:var(--val);min-width:6em}
 .frames{display:flex;gap:3px}
@@ -92,17 +101,19 @@ dd{margin:0;font-size:19px;color:var(--val);font-variant-numeric:tabular-nums}
 .ok{color:var(--dim)}
 footer{color:#777;font-size:13px}
 footer a{color:#aaa}
+@media(max-width:1100px){.main{grid-template-columns:minmax(0,1fr)}#map{flex:none;height:min(62vh,460px)}}
 @media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:640px){.hero{grid-template-columns:minmax(0,1fr)}.clock{border-left:0;padding-left:0;border-top:1px solid var(--line);padding-top:14px}
+@media(max-width:760px){dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){.hero{grid-template-columns:minmax(0,1fr)}.clock{border-left:0;padding-left:0;border-top:1px solid var(--line);padding-top:14px}.place{white-space:normal}
 .walk{grid-template-columns:repeat(6,minmax(0,1fr))}
 .drow{grid-template-columns:4.2em 2.2em 3em minmax(0,1fr) 3em;gap:8px}.drow .cname{display:none}}
 </style>
 </head>
 <body>
-<section class="band">
-  <h1>Weather</h1>
+<section class="band top">
+  <h1 class="sr">Weather</h1>
   <form id="f">
-    <label for="q" style="position:absolute;left:-9999px">Address or place</label>
+    <label for="q" class="sr">Address or place</label>
     <input id="q" autocomplete="street-address" placeholder="Street address, city, or ZIP code">
     <button class="go" type="submit">Get Weather</button>
     <button type="button" id="me">Use my location</button>
@@ -110,27 +121,31 @@ footer a{color:#aaa}
   <p id="status">Loading…</p>
 </section>
 
-<section class="band hero">
-  <div>
+<section class="band main">
+  <div class="left">
     <p class="place" id="place">–</p>
-    <div class="temp"><span id="icon"></span><b id="temp">--°</b></div>
-    <p class="cond" id="cond">–</p>
-    <p class="meta">Feels like <span id="feels">–</span>, high <span id="hi">–</span>, low <span id="lo">–</span></p>
+    <div class="hero">
+      <div>
+        <div class="temp"><span id="icon"></span><b id="temp">--°</b></div>
+        <p class="cond" id="cond">–</p>
+        <p class="meta">Feels like <span id="feels">–</span>, high <span id="hi">–</span>, low <span id="lo">–</span></p>
+      </div>
+      <div class="clock">
+        <div class="day" id="day">–</div>
+        <div class="now" id="now">–</div>
+        <p class="meta sun"><span>Sunrise <b id="rise">–</b></span><span>Sunset <b id="set">–</b></span><span>Daylight <b id="daylen">–</b></span></p>
+        <p class="meta tz" id="tzline">–</p>
+      </div>
+    </div>
+    <dl id="details"></dl>
+    <div class="alerts"><h2>Weather alerts</h2><div id="alerts" class="ok">–</div></div>
   </div>
-  <div class="clock">
-    <div class="day" id="day">–</div>
-    <div class="now" id="now">–</div>
-    <p class="meta" id="tzline">–</p>
+  <div class="right">
+    <h2>Radar</h2>
+    <p class="sub" id="rsub">Last 50 minutes of NWS NEXRAD radar, US only. Rings at 5, 10 and 25 miles.</p>
+    <div id="map"></div>
+    <div class="rhud"><button type="button" id="play">Pause</button><span id="rtime">Now</span><div class="frames" id="frames"></div></div>
   </div>
-</section>
-
-<section class="band" style="padding-top:0">
-  <dl id="details"></dl>
-</section>
-
-<section class="band" style="padding-top:0" id="alertsBand">
-  <h2>Weather alerts</h2>
-  <div id="alerts" class="ok">–</div>
 </section>
 
 <section class="band two" style="padding-top:0">
@@ -148,13 +163,6 @@ footer a{color:#aaa}
     <p class="say" id="wkSay">–</p>
     <div class="walk" id="walk"></div>
   </div>
-</section>
-
-<section class="band" style="padding-top:0">
-  <h2>Radar</h2>
-  <p class="sub" id="rsub">Last 50 minutes of NWS NEXRAD radar, US only. Rings at 5, 10 and 25 miles.</p>
-  <div id="map"></div>
-  <div class="rhud"><button type="button" id="play">Pause</button><span id="rtime">Now</span><div class="frames" id="frames"></div></div>
 </section>
 
 <section class="band" style="padding-top:0">
@@ -257,7 +265,7 @@ async function load(p) {
     render();
     radarHome(p);
     loadAlerts(p);
-    status(`Updated at ${new Date().toLocaleTimeString([], {hour: "numeric", minute: "2-digit"})} your time`);
+    status(`Updated at ${new Date().toLocaleTimeString([], {hour: "numeric", minute: "2-digit"})} your time. Updates automatically every 10 minutes.`);
     try { localStorage.setItem(STORE, JSON.stringify(p)); } catch {}
   } catch (e) { status(e.message || "Something went wrong", true); }
 }
@@ -283,14 +291,16 @@ function render() {
     ["Pressure", num(pressure, 2, " inHg")], ["UV index", num(c.uv_index, 1, "")],
     ["Cloud cover", num(c.cloud_cover, 0, "%")], ["Visibility", num(Math.min(visMi, 99), 1, " mi")],
     ["Wind", `${num(c.wind_speed_10m, 0, " mph")} from ${compass(c.wind_direction_10m)}`], ["Wind gusts", num(c.wind_gusts_10m, 0, " mph")],
-    ["Wind direction", `${Math.round(c.wind_direction_10m)}°`], ["Precipitation now", precipNow],
-    ["Sunrise", tTime(rise)], ["Sunset", tTime(set)], ["Daylight", `${Math.floor(dayMin / 60)} h ${dayMin % 60} min`]
+    ["Wind direction", `${Math.round(c.wind_direction_10m)}°`], ["Precipitation now", precipNow]
   ];
-  $("details").innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("");
+  $("details").innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd title="${esc(v)}">${esc(v)}</dd></div>`).join("");
+  $("rise").textContent = tTime(rise);
+  $("set").textContent = tTime(set);
+  $("daylen").textContent = `${Math.floor(dayMin / 60)} h ${dayMin % 60} min`;
 
   const now = new Date(), jan = new Date(now.getFullYear(), 0, 1), jul = new Date(now.getFullYear(), 6, 1);
   const o = offMin(now), dst = offMin(jan) !== offMin(jul) && o === Math.max(offMin(jan), offMin(jul));
-  $("tzline").textContent = `${TZ.replace(/_/g, " ")} (${data.timezone_abbreviation}), ${offText(o)}, daylight saving ${dst ? "on" : "off"}`;
+  $("tzline").textContent = `${TZ.split("/").pop().replace(/_/g, " ")} time (${data.timezone_abbreviation}), ${offText(o)}, daylight saving ${dst ? "on" : "off"}`;
   tick();
   renderNextHour(); renderWalk(); renderDays();
 }
@@ -308,14 +318,14 @@ function renderNextHour() {
   if (!pts.length) { $("nhSay").textContent = "No short-range forecast available"; $("nhBars").innerHTML = ""; $("nhTicks").innerHTML = ""; return; }
   const word = pts.some(p => p.snow) || data.current.temperature_2m <= 32 ? "Snow" : "Rain";
   const mins = t => Math.max(1, Math.round((t - nowS) / 60));
-  const wet = p => p.mm >= WET_MM, span = Math.round((pts[pts.length - 1].t + 900 - nowS) / 60);
+  const wet = p => p.mm >= WET_MM, span = pts.length === 8 ? "2 hours" : `${pts.length * 15} min`;
   let say;
   if (wet(pts[0])) {
     const stop = pts.findIndex(p => !wet(p)), peak = Math.max(...pts.slice(0, stop < 0 ? pts.length : stop).map(p => p.mm));
-    say = stop < 0 ? `${word} now (${band(peak)[0]}), no break for the next ${span} min` : `${word} now (${band(peak)[0]}), easing in about ${mins(pts[stop].t)} min, around ${tTime(pts[stop].t)}`;
+    say = stop < 0 ? `${word} now (${band(peak)[0]}), no break for the next ${span}`: `${word} now (${band(peak)[0]}), easing in about ${mins(pts[stop].t)} min, around ${tTime(pts[stop].t)}`;
   } else {
     const start = pts.findIndex(wet);
-    say = start < 0 ? `Dry for the next ${span} min, good time for a walk` : `${word} starts in about ${mins(pts[start].t)} min, around ${tTime(pts[start].t)} (${band(Math.max(...pts.slice(start).map(p => p.mm)))[0]})`;
+    say = start < 0 ? `Dry for the next ${span}, good time for a walk` : `${word} starts in about ${mins(pts[start].t)} min, around ${tTime(pts[start].t)} (${band(Math.max(...pts.slice(start).map(p => p.mm)))[0]})`;
   }
   $("nhSay").textContent = say;
   const top = Math.max(MOD_MM, ...pts.map(p => p.mm));
@@ -395,6 +405,8 @@ function initRadar(p) {
   $("frames").innerHTML = AGO.map(() => "<span></span>").join("");
   show(cur); timer = setTimeout(step, 450);
   setInterval(() => frames.forEach(f => f.layer.setUrl(rUrl(f.m))), RELOAD);
+  const mapResize = new ResizeObserver(() => map.invalidateSize());
+  mapResize.observe($("map"));
 }
 function show(i) {
   frames[cur].layer.setOpacity(0); cur = i; frames[cur].layer.setOpacity(OPAC);
