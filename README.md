@@ -1,2 +1,2 @@
-# weather
+# Weather
 My Weather Page
