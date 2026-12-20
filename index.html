@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Change this on every update: open pages compare it with the live copy and offer to reload -->
+<meta name="app-version" content="2026-12-20b">
 <title>Weather</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
@@ -32,6 +34,10 @@ button:hover{border-color:var(--val)}
 input:focus-visible,button:focus-visible{outline:2px solid var(--val);outline-offset:2px}
 #status{min-height:1.5em;margin:6px 0 0;color:var(--dim);font-size:14px}
 #status.err{color:var(--alert)}
+#ptr{position:fixed;top:0;left:50%;z-index:2000;transform:translate(-50%,-100%);padding:8px 16px;border-radius:0 0 10px 10px;background:#1e1e1e;border:1px solid #555;border-top:0;color:var(--ink);font-size:15px;pointer-events:none;transition:transform .2s}
+#ptr.ready{color:#000;background:var(--val);border-color:var(--val)}
+#newver{display:none;white-space:nowrap;position:fixed;left:50%;bottom:16px;z-index:2000;transform:translateX(-50%);font-weight:600;background:var(--val);color:#000;border-color:var(--val);box-shadow:0 4px 18px #000}
+#newver.show{display:block}
 .hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px 32px;align-items:center}
 .place{font-size:clamp(20px,2vw,26px);line-height:1.2;font-weight:600;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .temp{display:flex;align-items:center;gap:8px}
@@ -110,6 +116,8 @@ footer a{color:#aaa}
 </style>
 </head>
 <body>
+<div id="ptr" aria-hidden="true">Pull down to refresh</div>
+<button type="button" id="newver">New version. Tap to update</button>
 <section class="band top">
   <h1 class="sr">Weather</h1>
   <form id="f">
@@ -285,7 +293,7 @@ function aqiRow() {
 let place = null, data = null, air = null;
 
 async function load(p) {
-  place = p;
+  place = p; lastLoad = Date.now();
   status("Getting weather…");
   try {
     const airJob = airQuality(p.lat, p.lon);
@@ -476,8 +484,62 @@ $("me").onclick = () => {
   navigator.geolocation.getCurrentPosition(async pos => { const p = await reverse(pos.coords.latitude, pos.coords.longitude); $("q").value = p.label; load(p); },
     () => status("Location permission was declined. Type an address instead.", true), {timeout: 15000});
 };
+// ---- fresh copies on phones ----
+// Phones (iPhone Safari, and Home Screen web apps, which have no reload button)
+// can keep showing an old copy. Pull down at the top of the page to reload it
+// fresh, and a button appears by itself when a newer version is published.
+const VERSION = document.querySelector('meta[name="app-version"]')?.content || "";
+const freshReload = () => location.replace(location.pathname + "?r=" + Date.now());   // new URL, so no cached copy
+if (/[?&]r=\d/.test(location.search)) history.replaceState(null, "", location.pathname);
+$("newver").onclick = freshReload;
+
+async function checkForUpdate() {
+  try {
+    const r = await fetch(location.pathname + "?v=" + Date.now(), {cache: "no-store"});
+    const live = (await r.text()).match(/name="app-version" content="([^"]+)"/)?.[1];
+    if (live && VERSION && live !== VERSION) $("newver").classList.add("show");
+  } catch {}   // offline, or opened as a local file
+}
+
+{
+  const PULL = 80, ptr = $("ptr");
+  let startY = null, dist = 0;
+  addEventListener("touchstart", e => {
+    // Only from the very top, and never while dragging the radar map
+    startY = scrollY <= 0 && e.touches.length === 1 && !e.target.closest("#map") ? e.touches[0].clientY : null;
+    dist = 0;
+  }, {passive: true});
+  addEventListener("touchmove", e => {
+    if (startY == null) return;
+    dist = e.touches[0].clientY - startY;
+    if (dist <= 10 || scrollY > 0) { ptr.style.transform = ""; return; }
+    const ready = dist >= PULL;
+    ptr.textContent = ready ? "Release to refresh" : "Pull down to refresh";
+    ptr.classList.toggle("ready", ready);
+    ptr.style.transform = `translate(-50%, ${Math.min(dist, PULL) - 40}px)`;
+  }, {passive: true});
+  addEventListener("touchend", () => {
+    if (startY != null && dist >= PULL && scrollY <= 0) {
+      ptr.textContent = "Refreshing…";
+      freshReload();
+    } else {
+      ptr.style.transform = ""; ptr.classList.remove("ready");
+    }
+    startY = null;
+  });
+}
+
+// Phones pause pages in the background: catch up as soon as it's opened again
+let lastLoad = Date.now();
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") return;
+  checkForUpdate();
+  if (place && Date.now() - lastLoad > REFRESH_MS) load(place);
+});
+setTimeout(checkForUpdate, 3000);
+
 setInterval(tick, 1000);
-setInterval(() => { if (place) load(place); }, REFRESH_MS);
+setInterval(() => { if (place) load(place); checkForUpdate(); }, REFRESH_MS);
 setInterval(() => { if (data) { renderNextHour(); renderWalk(); } }, 60 * 1000);
 
 let saved = null;
