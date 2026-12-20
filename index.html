@@ -50,7 +50,7 @@ input:focus-visible,button:focus-visible{outline:2px solid var(--val);outline-of
 dl{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin:0}
 dl div{padding:10px 14px;box-shadow:1px 0 var(--line),0 1px var(--line)}
 dt{color:var(--dim);font-size:14px}
-dd{margin:0;font-size:18px;color:var(--val);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+dd{margin:0;font-size:18px;color:var(--val);font-variant-numeric:tabular-nums;overflow-wrap:break-word}
 .alerts h2{font-size:19px}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px}
@@ -213,7 +213,6 @@ const tTime = sec => fmt(sec, {hour: "numeric", minute: "2-digit"});
 const tHour = sec => fmt(sec, {hour: "numeric"});
 const offMin = d => { const p = new Intl.DateTimeFormat("en-US", {timeZone: TZ, timeZoneName: "longOffset"}).formatToParts(d).find(x => x.type === "timeZoneName").value.match(/([+-])(\d\d):(\d\d)/); return p ? (p[1] === "-" ? -1 : 1) * (+p[2] * 60 + +p[3]) : 0; };
 const offText = m => `UTC${m < 0 ? "−" : "+"}${Math.floor(Math.abs(m) / 60)}:${String(Math.abs(m) % 60).padStart(2, "0")}`;
-const compass = d => ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSW","SW","WSW","W","WNW","NW","NNW"][Math.round(d / 22.5) % 16];
 const band = mm => mm >= HEAVY_MM ? ["heavy", "var(--heavy)"] : mm >= MOD_MM ? ["moderate", "var(--mod)"] : ["light", "var(--light)"];
 const num = (v, d, u) => v == null || isNaN(v) ? "N/A" : v.toFixed(d) + u;
 
@@ -244,7 +243,7 @@ function shortName(h) {
 
 // ---- forecast (Open-Meteo, free, no key) ----
 async function forecast(lat, lon) {
-  const cur = "temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,is_day,precipitation,rain,showers,snowfall,weather_code,cloud_cover,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m,visibility,uv_index";
+  const cur = "temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,is_day,precipitation,rain,showers,snowfall,weather_code,cloud_cover,pressure_msl,wind_speed_10m,wind_gusts_10m,visibility,uv_index";
   const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=${cur}` +
     `&minutely_15=precipitation,snowfall&forecast_minutely_15=12&hourly=temperature_2m,precipitation_probability,precipitation,is_day&forecast_hours=14` +
     `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&forecast_days=7` +
@@ -254,13 +253,44 @@ async function forecast(lat, lon) {
   return r.json();
 }
 
-let place = null, data = null;
+// ---- air quality (Open-Meteo air-quality model, free, no key); never fails the refresh ----
+const POLLUTANTS = [["pm2_5", "fine particles"], ["pm10", "dust"], ["ozone", "ozone"], ["nitrogen_dioxide", "traffic fumes"], ["sulphur_dioxide", "sulfur dioxide"], ["carbon_monoxide", "carbon monoxide"]];
+async function airQuality(lat, lon) {
+  try {
+    const r = await fetch(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}&current=us_aqi,${POLLUTANTS.map(p => "us_aqi_" + p[0]).join(",")}`);
+    return r.ok ? r.json() : null;
+  } catch { return null; }
+}
+// Same levels, advice and colours as the Windows app (Good/Moderate keep the normal value colour)
+function aqiLevel(v) {
+  return v <= 50 ? ["Good", "Fine for a walk.", ""]
+    : v <= 100 ? ["Moderate", "Fine for most people; very sensitive people may want a shorter walk.", ""]
+    : v <= 150 ? ["Unhealthy for sensitive groups", "People with asthma, heart or lung problems, children and older adults should keep walks short.", "#ffa500"]
+    : v <= 200 ? ["Unhealthy", "Everyone should cut back on long or hard walks outside.", "#ff5a5a"]
+    : v <= 300 ? ["Very unhealthy", "Best to stay inside or walk indoors.", "#c882ff"]
+    : ["Hazardous", "Stay inside with windows closed.", "#c882ff"];
+}
+function aqiRow() {
+  const v = air?.current?.us_aqi;
+  if (v == null || isNaN(v)) return ["Air quality", "N/A", "Air quality isn't available right now. It will try again at the next refresh.", ""];
+  const n = Math.round(v), [name, advice, color] = aqiLevel(n);
+  let main = "", best = -1;
+  for (const [k, plain] of POLLUTANTS) { const s = air.current["us_aqi_" + k]; if (s != null && s > best) { best = s; main = plain; } }
+  const tip = `Air Quality Index (US scale): ${n}, ${name}.\n${advice}\n${main ? `Main pollutant right now: ${main}.\n` : ""}\n` +
+    `0-50 Good, 51-100 Moderate, 101-150 Unhealthy for sensitive groups,\n151-200 Unhealthy, 201-300 Very unhealthy, 301+ Hazardous.\n` +
+    `Fine particles (PM2.5) are mostly smoke, including wildfire smoke.`;
+  return ["Air quality", `${n} ${name}${n > 50 && main ? ` (${main})` : ""}`, tip, color];
+}
+
+let place = null, data = null, air = null;
 
 async function load(p) {
   place = p;
   status("Getting weather…");
   try {
+    const airJob = airQuality(p.lat, p.lon);
     data = await forecast(p.lat, p.lon);
+    air = await airJob;
     TZ = data.timezone || "UTC";
     render();
     radarHome(p);
@@ -290,10 +320,10 @@ function render() {
     ["Humidity", num(c.relative_humidity_2m, 0, "%")], ["Dew point", num(c.dew_point_2m, 0, "°F")],
     ["Pressure", num(pressure, 2, " inHg")], ["UV index", num(c.uv_index, 1, "")],
     ["Cloud cover", num(c.cloud_cover, 0, "%")], ["Visibility", num(Math.min(visMi, 99), 1, " mi")],
-    ["Wind", `${num(c.wind_speed_10m, 0, " mph")} from ${compass(c.wind_direction_10m)}`], ["Wind gusts", num(c.wind_gusts_10m, 0, " mph")],
-    ["Wind direction", `${Math.round(c.wind_direction_10m)}°`], ["Precipitation now", precipNow]
+    ["Wind", num(c.wind_speed_10m, 0, " mph")], ["Wind gusts", num(c.wind_gusts_10m, 0, " mph")],
+    aqiRow(), ["Precipitation now", precipNow]
   ];
-  $("details").innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd title="${esc(v)}">${esc(v)}</dd></div>`).join("");
+  $("details").innerHTML = rows.map(([k, v, tip, color]) => `<div><dt>${k}</dt><dd title="${esc(tip || v)}"${color ? ` style="color:${color}"` : ""}>${esc(v)}</dd></div>`).join("");
   $("rise").textContent = tTime(rise);
   $("set").textContent = tTime(set);
   $("daylen").textContent = `${Math.floor(dayMin / 60)} h ${dayMin % 60} min`;
