@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Change this on every update: open pages compare it with the live copy and offer to reload -->
-<meta name="app-version" content="2026-12-20b">
+<meta name="app-version" content="2026-12-27a">
 <title>Weather</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
@@ -91,14 +91,26 @@ dd{margin:0;font-size:18px;color:var(--val);font-variant-numeric:tabular-nums;ov
 .leaflet-bar a{background:#1e1e1e!important;color:var(--val)!important;border-color:#444!important}
 .leaflet-control-attribution{background:rgba(0,0,0,.65)!important;color:#999!important}
 .leaflet-control-attribution a{color:#bbb!important}
-.days{display:grid;gap:2px}
-.drow{display:grid;grid-template-columns:5.5em 2.4em minmax(0,9em) 3.2em minmax(0,1fr) 3.2em;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
-.drow svg{width:36px;height:30px}
-.drow .pp{color:var(--sky);font-size:14px;white-space:nowrap}
-.drow .lo,.drow .hi{font-variant-numeric:tabular-nums;text-align:right}
-.drow .lo{color:var(--dim)}.drow .hi{color:var(--val);text-align:left}
-.range{position:relative;height:8px;background:#222;border-radius:4px}
-.range i{position:absolute;top:0;bottom:0;border-radius:4px;background:linear-gradient(90deg,var(--sky),var(--val))}
+.seg{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 10px}
+.seg button{min-height:42px;padding:0 16px}
+.seg button[aria-pressed=true]{background:var(--val);color:#000;border-color:var(--val);font-weight:600}
+#dayRead{min-height:1.5em;margin:0 0 8px;position:sticky;top:0;z-index:5;background:var(--bg);padding:4px 0}#dayRead b{color:var(--val);font-weight:400}
+.days{display:grid}
+.drow{display:grid;grid-template-columns:5em 2.4em minmax(0,9em) 4.8em minmax(0,1fr) 4.8em;gap:0 10px;align-items:center;border-bottom:1px solid var(--line)}
+.drow>svg{width:36px;height:30px}
+.drow .lo,.drow .hi{font-variant-numeric:tabular-nums;white-space:nowrap}
+.drow .lo{color:var(--dim);text-align:right}.drow .hi{color:var(--val)}
+.drow small{display:none}
+.dhead{padding-bottom:4px}.dhead .lo,.dhead .hi{color:var(--dim);font-size:14px}
+.plot{position:relative;height:58px;cursor:crosshair;background:linear-gradient(90deg,var(--line) 1px,transparent 1px) 0 0/25% 100%;border-right:1px solid var(--line)}
+.plot svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.plot .nowl,.plot .cur{position:absolute;top:0;bottom:0;width:0;pointer-events:none}
+.plot .nowl{border-left:2px dashed var(--val)}
+.plot .cur{border-left:1px solid #fff;display:none}
+.daxis{border-bottom:0}
+.daxis .dt{position:relative;height:24px;font-size:13px;color:var(--dim)}
+.daxis .dt span{position:absolute;top:4px;transform:translateX(-50%);white-space:nowrap}
+.daxis .dt span:first-child{transform:none}.daxis .dt span:last-child{transform:translateX(-100%)}
 .alert{border:1px solid var(--alert);background:#1f0d0a;border-radius:10px;padding:14px 16px;margin-top:10px}
 .alert h3{margin:0;color:var(--alert);font-size:19px}
 .alert p{margin:4px 0}
@@ -112,7 +124,8 @@ footer a{color:#aaa}
 @media(max-width:760px){dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:640px){.hero{grid-template-columns:minmax(0,1fr)}.clock{border-left:0;padding-left:0;border-top:1px solid var(--line);padding-top:14px}.place{white-space:normal}
 .walk{grid-template-columns:repeat(6,minmax(0,1fr))}
-.drow{grid-template-columns:4.2em 2.2em 3em minmax(0,1fr) 3em;gap:8px}.drow .cname{display:none}}
+.drow{grid-template-columns:3.6em 2.2em minmax(0,1fr) auto auto;gap:4px 10px;padding-top:8px}.drow .plot,.drow .dt{grid-column:1/-1;order:9}
+.drow small{display:block;color:var(--dim);font-size:12px;line-height:1.1}.drow .lo,.drow .hi{text-align:right;line-height:1.25}.drow .cname{line-height:1.25}.dhead,.daxis>span,.dt .minor{display:none}.daxis{padding-top:0}#dayRead{min-height:5em}}
 </style>
 </head>
 <body>
@@ -175,6 +188,12 @@ footer a{color:#aaa}
 
 <section class="band" style="padding-top:0">
   <h2>7-day forecast</h2>
+  <div class="seg" id="dayMode" role="group" aria-label="Show">
+    <button type="button" data-m="temp">Temperature</button>
+    <button type="button" data-m="rain">Precipitation</button>
+    <button type="button" data-m="wind">Wind</button>
+  </div>
+  <p class="sub" id="dayRead"></p>
   <div class="days" id="days"></div>
 </section>
 
@@ -253,13 +272,18 @@ function shortName(h) {
 async function forecast(lat, lon) {
   const cur = "temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,is_day,precipitation,rain,showers,snowfall,weather_code,cloud_cover,pressure_msl,wind_speed_10m,wind_gusts_10m,visibility,uv_index";
   const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=${cur}` +
-    `&minutely_15=precipitation,snowfall&forecast_minutely_15=12&hourly=temperature_2m,precipitation_probability,precipitation,is_day&forecast_hours=14` +
+    `&minutely_15=precipitation,snowfall&forecast_minutely_15=12&hourly=temperature_2m,precipitation_probability,precipitation,is_day,wind_speed_10m,wind_gusts_10m&past_hours=24&forecast_hours=169` +
     `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&forecast_days=7` +
     `&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&timezone=auto&timeformat=unixtime`;
   const r = await fetch(url);
   if (!r.ok) throw new Error("The weather service didn't answer, try again shortly");
-  return r.json();
+  const j = await r.json();
+  // Open-Meteo stamps each 15-minute amount with the END of its 15 minutes; store the start instead
+  if (j.minutely_15) j.minutely_15.time = j.minutely_15.time.map(t => t - 900);
+  return j;
 }
+// Hourly rain, chance and gusts cover the hour BEFORE their time, so the hour starting at i is entry i + 1
+const ahead = (arr, i) => arr[i + 1] ?? null;
 
 // ---- air quality (Open-Meteo air-quality model, free, no key); never fails the refresh ----
 const POLLUTANTS = [["pm2_5", "fine particles"], ["pm10", "dust"], ["ozone", "ozone"], ["nitrogen_dioxide", "traffic fumes"], ["sulphur_dioxide", "sulfur dioxide"], ["carbon_monoxide", "carbon monoxide"]];
@@ -373,7 +397,7 @@ function renderNextHour() {
 
 function renderWalk() {
   const h = data.hourly, nowS = Date.now() / 1000;
-  const hrs = h.time.map((t, i) => ({t, pop: h.precipitation_probability[i] ?? 0, temp: h.temperature_2m[i], night: !h.is_day[i]})).filter(x => x.t + 3600 > nowS).slice(0, 12);
+  const hrs = h.time.map((t, i) => ({t, pop: ahead(h.precipitation_probability, i) ?? 0, temp: h.temperature_2m[i], night: !h.is_day[i]})).filter(x => x.t + 3600 > nowS).slice(0, 12);
   let best = {s: 0, n: 0, score: -1};
   for (let i = 0; i < hrs.length;) {
     if (hrs[i].pop >= DRY_POP) { i++; continue; }
@@ -399,14 +423,98 @@ function renderWalk() {
   $("walk").innerHTML = hrs.map((x, i) => `<div class="${x.night ? "night" : ""} ${best.n && i >= best.s && i < best.s + best.n ? "best" : ""}"><span class="h">${i ? tHour(x.t) : "Now"}</span><span class="p"><i style="height:${Math.max(3, x.pop)}%"></i></span><span class="pc">${x.pop}%</span><span class="t">${Math.round(x.temp)}°</span></div>`).join("");
 }
 
-function renderDays() {
-  const d = data.daily, lo = Math.min(...d.temperature_2m_min), hi = Math.max(...d.temperature_2m_max), w = hi - lo || 1;
-  $("days").innerHTML = d.time.map((t, i) => {
-    const [desc, kind] = wmo(d.weather_code[i]), a = (d.temperature_2m_min[i] - lo) / w * 100, b = (d.temperature_2m_max[i] - lo) / w * 100;
-    return `<div class="drow"><span>${i ? fmt(t + 43200, {weekday: "short", day: "numeric"}) : "Today"}</span>${icon(kind, true)}<span class="cname">${desc}</span>` +
-      `<span class="lo">${Math.round(d.temperature_2m_min[i])}°</span><div class="range" title="${d.precipitation_probability_max[i] ?? 0}% chance of precipitation"><i style="left:${a}%;right:${100 - b}%"></i></div><span class="hi">${Math.round(d.temperature_2m_max[i])}°</span></div>`;
-  }).join("");
+// ---- 7 days: one 24-hour chart per day, midnight to midnight, on one scale for the week ----
+const DAY_MODES = {
+  temp: {heads: ["Low", "High"], tip: "Temperature through each day. Point at or tap a chart to read any hour."},
+  rain: {heads: ["Total", "Chance"], tip: "Taller bars mean a higher chance of rain or snow; bright bars are hours with a measurable amount. Point at or tap a chart to read any hour."},
+  wind: {heads: ["Wind", "Gusts"], tip: "Blue is steady wind, the white line is gusts. Point at or tap a chart to read any hour."}
+};
+let dayMode = "temp", week = [];
+try { if (DAY_MODES[localStorage.getItem("weatherWeb.dayMode")]) dayMode = localStorage.getItem("weatherWeb.dayMode"); } catch {}
+
+function buildWeek() {
+  const h = data.hourly, d = data.daily;
+  return d.time.map((start, i) => {
+    const end = d.time[i + 1] ?? start + 86400, hours = [];
+    h.time.forEach((t, k) => {
+      if (t < start || t >= end) return;
+      const wind = h.wind_speed_10m[k], g = ahead(h.wind_gusts_10m, k), gust = g == null ? null : Math.max(g, wind ?? 0);   // the model can put gusts below the steady wind
+      hours.push({t, h: +fmt(t, {hour: "2-digit", hourCycle: "h23"}), temp: h.temperature_2m[k], next: h.temperature_2m[k + 1],
+        pop: ahead(h.precipitation_probability, k), amt: ahead(h.precipitation, k), wind, gust});
+    });
+    return {start, hours, code: d.weather_code[i], lo: d.temperature_2m_min[i], hi: d.temperature_2m_max[i]};
+  });
 }
+const peak = (list, k) => { const v = list.map(x => x[k]).filter(x => x != null); return v.length ? Math.max(...v) : null; };
+const inches = v => v < 0.005 ? "None" : v.toFixed(2) + " in";
+const dayName = (d, i) => i ? `${fmt(d.start + 43200, {weekday: "short"})} ${fmt(d.start + 43200, {day: "numeric"})}` : "Today";
+
+function dayPlot(day, i, scale) {
+  const line = pts => pts.map(([x, y], n) => `${n ? "L" : "M"}${x} ${y.toFixed(1)}`).join("");
+  const area = pts => pts.length ? `${line(pts)}L${pts.at(-1)[0]} 100L${pts[0][0]} 100Z` : "";
+  let body = "";
+  if (dayMode === "temp") {
+    const y = v => 90 - (v - scale.lo) / (scale.hi - scale.lo || 1) * 80;
+    const pts = day.hours.filter(x => x.temp != null).map(x => [x.h, y(x.temp)]), last = day.hours.at(-1);
+    if (last && last.next != null) pts.push([24, y(last.next)]);
+    body = `<defs><linearGradient id="tg${i}" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="90" y2="10"><stop stop-color="#5fb4ff"/><stop offset="1" stop-color="#ffff80"/></linearGradient></defs>` +
+      `<path d="${area(pts)}" fill="url(#tg${i})" opacity=".28"/><path d="${line(pts)}" fill="none" stroke="url(#tg${i})" stroke-width="3" vector-effect="non-scaling-stroke"/>`;
+  } else if (dayMode === "rain") {
+    body = day.hours.filter(x => x.pop > 0).map(x => `<rect x="${x.h + .08}" width=".84" y="${100 - x.pop * .94}" height="${x.pop * .94}" fill="${x.amt >= 0.005 ? "#5fb4ff" : "#2c5478"}"/>`).join("");
+  } else {
+    const y = v => 100 - v / scale.top * 92;
+    const full = k => { const p = day.hours.filter(x => x[k] != null).map(x => [x.h + .5, y(x[k])]); if (p.length > 23) { p.unshift([0, p[0][1]]); p.push([24, p.at(-1)[1]]); } return p; };
+    const w = full("wind"), g = full("gust");
+    body = `<path d="${area(w)}" fill="#5fb4ff" opacity=".6"/><path d="${line(g)}" fill="none" stroke="#fff" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
+  }
+  const at = (Date.now() / 1000 - day.start) / 864, now = at >= 0 && at <= 100 && i === 0 ? `<div class="nowl" title="Now" style="left:${at}%"></div>` : "";
+  return `<div class="plot" data-d="${i}"><svg viewBox="0 0 24 100" preserveAspectRatio="none" aria-hidden="true">${body}</svg>${now}<div class="cur"></div></div>`;
+}
+
+function renderDays() {
+  week = buildWeek();
+  const all = week.flatMap(d => d.hours), [h1, h2] = DAY_MODES[dayMode].heads;
+  const scale = {lo: Math.min(...week.map(d => d.lo)), hi: Math.max(...week.map(d => d.hi)), top: Math.max(20, peak(all, "wind") || 0, peak(all, "gust") || 0)};
+  document.querySelectorAll("#dayMode button").forEach(b => b.setAttribute("aria-pressed", b.dataset.m === dayMode));
+  $("dayRead").textContent = DAY_MODES[dayMode].tip;
+  const rows = week.map((d, i) => {
+    const [desc, kind] = wmo(d.code), pop = peak(d.hours, "pop");
+    const [l, r] = dayMode === "temp" ? [num(d.lo, 0, "°"), num(d.hi, 0, "°")]
+      : dayMode === "rain" ? [inches(d.hours.reduce((a, x) => a + (x.amt || 0), 0)), num(pop, 0, "%")]
+      : [num(peak(d.hours, "wind"), 0, " mph"), num(peak(d.hours, "gust"), 0, " mph")];
+    return `<div class="drow"><span>${dayName(d, i)}</span>${icon(kind, true)}<span class="cname">${desc}</span>` +
+      `<span class="lo"><small>${h1} </small>${l}</span>${dayPlot(d, i, scale)}<span class="hi"><small>${h2} </small>${r}</span></div>`;
+  });
+  const hourName = h => h % 24 === 0 ? "12 AM" : h === 12 ? "Noon" : `${h % 12} ${h < 12 ? "AM" : "PM"}`;
+  const axis = [0, 3, 6, 9, 12, 15, 18, 21, 24].map(h => `<span class="${h % 6 ? "minor" : ""}" style="left:${h / 24 * 100}%">${hourName(h)}</span>`).join("");
+  $("days").innerHTML = `<div class="drow dhead"><span></span><span></span><span></span><span class="lo">${h1}</span><span></span><span class="hi">${h2}</span></div>` +
+    rows.join("") + `<div class="drow daxis"><span></span><span></span><span></span><span></span><div class="dt">${axis}</div><span></span></div>`;
+}
+
+function readHour(e) {
+  const plot = e.target.closest(".plot");
+  document.querySelectorAll(".plot .cur").forEach(c => c.style.display = "none");
+  if (!plot) return;
+  const box = plot.getBoundingClientRect(), h = Math.min(23, Math.max(0, Math.floor((e.clientX - box.left) / box.width * 24)));
+  const i = +plot.dataset.d, x = week[i]?.hours.find(q => q.h === h);
+  if (!x) return;
+  const c = plot.querySelector(".cur"); c.style.display = "block"; c.style.left = (h + .5) / 24 * 100 + "%";
+  const wet = x.pop == null ? "rain chance unknown" : `${x.pop}% chance of rain or snow${x.amt >= 0.005 ? ` (${x.amt.toFixed(2)} in)` : ""}`;
+  $("dayRead").innerHTML = `<b>${dayName(week[i], i)}, ${tHour(x.t)} to ${tHour(x.t + 3600)}:</b> ${num(x.temp, 0, "°")}, ${wet}, wind ${num(x.wind, 0, " mph")}, gusts ${num(x.gust, 0, " mph")}`;
+}
+$("days").addEventListener("pointermove", readHour);
+$("days").addEventListener("pointerdown", readHour);
+$("days").addEventListener("pointerleave", e => {
+  if (e.pointerType !== "mouse") return;      // after a tap, keep the reading on screen
+  document.querySelectorAll(".plot .cur").forEach(c => c.style.display = "none");
+  $("dayRead").textContent = DAY_MODES[dayMode].tip;
+});
+$("dayMode").addEventListener("click", e => {
+  const m = e.target.dataset.m; if (!m) return;
+  dayMode = m;
+  try { localStorage.setItem("weatherWeb.dayMode", m); } catch {}
+  if (data) renderDays();
+});
 
 // ---- alerts (National Weather Service, US only) ----
 async function loadAlerts(p) {
