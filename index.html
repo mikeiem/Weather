@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Change this on every update: open pages compare it with the live copy and offer to reload -->
-<meta name="app-version" content="2026-12-28a">
+<meta name="app-version" content="2026-12-28b">
 <title>Weather</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
@@ -198,7 +198,7 @@ footer a{color:#aaa}
   <div class="days" id="days"></div>
 </section>
 
-<footer class="band">Weather by <a href="https://open-meteo.com/">Open-Meteo</a>. Address search by <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> Nominatim. Alerts from the <a href="https://www.weather.gov/">National Weather Service</a>. Radar from the <a href="https://mesonet.agron.iastate.edu/">Iowa Environmental Mesonet</a>. Refreshes every 10 minutes.</footer>
+<footer class="band">Weather by <a href="https://open-meteo.com/">Open-Meteo</a>. Address search by <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> Nominatim. Alerts from the <a href="https://www.weather.gov/">National Weather Service</a>, with Esri and Iowa State University as backups. Radar from the <a href="https://mesonet.agron.iastate.edu/">Iowa Environmental Mesonet</a>. Refreshes every 10 minutes.</footer>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
@@ -518,20 +518,71 @@ $("dayMode").addEventListener("click", e => {
 });
 
 // ---- alerts (National Weather Service, US only) ----
+async function getJson(url, headers, ms = 8000) {
+  const r = await fetch(url, {headers, signal: AbortSignal.timeout(ms)});
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  return r.json();
+}
+async function nwsAlerts(p) {
+  const j = await getJson(`https://api.weather.gov/alerts/active?point=${p.lat.toFixed(4)},${p.lon.toFixed(4)}`, {Accept: "application/geo+json"});
+  if (!Array.isArray(j.features)) throw new Error("Unexpected answer");    // never mistake an error for "no alerts"
+  return j.features.map(f => f.properties);
+}
+// Two backups for when the NWS alert server is down. Both carry official NWS alerts and need no key.
+// Esri: every alert type with full text, but it copies the NWS server, so it stops updating during an outage.
+async function esriAlerts(p) {
+  const j = await getJson("https://services9.arcgis.com/RHVPKKiFTONKtxq3/arcgis/rest/services/NWS_Watches_Warnings_v1/FeatureServer/6/query?where=1%3D1" +
+    `&geometry=${p.lon.toFixed(4)},${p.lat.toFixed(4)}&geometryType=esriGeometryPoint&inSR=4326&spatialRel=esriSpatialRelIntersects` +
+    "&outFields=Event,Summary,Start,End_,Uid,Description,Instruction&returnGeometry=false&f=json");
+  if (!Array.isArray(j.features)) throw new Error("Unexpected answer");
+  const seen = new Set();
+  return j.features.map(f => f.attributes).filter(a => (!a.End_ || a.End_ > Date.now()) && !seen.has(a.Uid) && seen.add(a.Uid)).map(a => ({
+    event: a.Event, senderName: a.Summary?.match(/ by (NWS .+)$/)?.[1] || "National Weather Service", onset: a.Start, ends: a.End_,
+    headline: a.Summary, description: a.Description || "", instruction: a.Instruction}));
+}
+// Iowa State University: straight from the NWS broadcast feed, so it still gets new alerts during an outage.
+// Only watches, warnings and advisories, without the text, and it often needs a second try.
+async function iowaAlerts(p) {
+  const day = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+  const url = `https://mesonet.agron.iastate.edu/json/vtec_events_bypoint.py?lat=${p.lat.toFixed(4)}&lon=${p.lon.toFixed(4)}&sdate=${day(-60)}&edate=${day(8)}`;
+  let j;
+  for (let n = 1; ; n++) { try { j = await getJson(url, undefined, 4500); break; } catch (e) { if (n === 4) throw e; } }
+  if (!Array.isArray(j.events)) throw new Error("Unexpected answer");
+  return j.events.filter(e => new Date(e.expire) > Date.now()).map(e => ({
+    event: e.name, senderName: `NWS office ${e.wfo}`, onset: e.issue, ends: e.expire, headline: `${e.name} for your area`,
+    description: "The full text isn't available from this backup. See weather.gov for details."}));
+}
 async function loadAlerts(p) {
   const box = $("alerts");
   if (!p.us) { box.className = "ok"; box.textContent = "Weather alerts are shown for US locations only."; return; }
   box.className = "ok"; box.textContent = "Checking for alerts…";
-  try {
-    const r = await fetch(`https://api.weather.gov/alerts/active?point=${p.lat.toFixed(4)},${p.lon.toFixed(4)}`, {headers: {Accept: "application/geo+json"}});
-    const list = (await r.json()).features || [];
-    if (!list.length) { box.textContent = "No active alerts for this location."; return; }
-    const when = s => s ? new Date(s).toLocaleString("en-US", {timeZone: TZ, weekday: "short", hour: "numeric", minute: "2-digit"}) : "until further notice";
-    box.className = "";
-    box.innerHTML = list.map(f => { const a = f.properties;
-      return `<div class="alert"><h3>${esc(a.event)}</h3><p>${esc(a.senderName)}, ${esc(when(a.onset || a.effective))} to ${esc(when(a.ends || a.expires))}</p>` +
-        `<p>${esc(a.headline)}</p><details><summary>Full text</summary><pre>${esc(a.description)}${a.instruction ? "\n\n" + esc(a.instruction) : ""}</pre></details></div>`; }).join("");
-  } catch { box.className = "ok"; box.textContent = "Couldn't reach the National Weather Service for alerts."; }
+  const show = (list, note) => { if (p === place) showAlerts(box, list, note); };    // unless they moved to another place meanwhile
+  try { show(await nwsAlerts(p), ""); return; } catch {}
+
+  // Main server down: show the first backup as soon as it answers, then add the second
+  const why = "The National Weather Service's alert server isn't answering, so this comes from backup copies of its alerts.";
+  const iowaJob = iowaAlerts(p).catch(() => null);
+  const esri = await esriAlerts(p).catch(() => null);
+  if (esri?.length) show(esri, why + " Still checking the second backup for anything newer…");
+  const iowa = await iowaJob;
+  if (!esri && !iowa) {
+    if (p === place) box.innerHTML = `Couldn't reach the National Weather Service or either backup. Check <a href="https://www.weather.gov/" style="color:var(--val)">weather.gov</a> for alerts.`;
+    return;
+  }
+  const list = [...(esri || [])];
+  for (const a of iowa || []) if (!list.some(x => x.event === a.event)) list.push(a);
+  show(list, why + (esri && iowa ? "" : " Only one of the two backups answered, so an alert could be missing."));
+}
+
+function showAlerts(box, list, noteText) {
+  const note = noteText ? `<p class="ok" style="margin:8px 0 0">${noteText}</p>` : "";
+  if (!list.length) { box.className = "ok"; box.innerHTML = `No active alerts for this location.${note}`; return; }
+  const when = s => s ? new Date(s).toLocaleString("en-US", {timeZone: TZ, weekday: "short", hour: "numeric", minute: "2-digit"}) : "until further notice";
+  const open = [...box.querySelectorAll("details")].map(d => d.open);      // keep an opened "Full text" open
+  box.className = "";
+  box.innerHTML = list.map((a, i) =>
+    `<div class="alert"><h3>${esc(a.event)}</h3><p>${esc(a.senderName)}, ${esc(when(a.onset || a.effective))} to ${esc(when(a.ends || a.expires))}</p>` +
+    `<p>${esc(a.headline)}</p><details${open[i] ? " open" : ""}><summary>Full text</summary><pre>${esc(a.description)}${a.instruction ? "\n\n" + esc(a.instruction) : ""}</pre></details></div>`).join("") + note;
 }
 
 // ---- radar (NWS NEXRAD via Iowa Environmental Mesonet, same feed as the Windows app) ----
