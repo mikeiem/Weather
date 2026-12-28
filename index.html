@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Change this on every update: open pages compare it with the live copy and offer to reload -->
-<meta name="app-version" content="2026-12-28b">
+<meta name="app-version" content="2026-12-28c">
 <title>Weather</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
@@ -198,7 +198,7 @@ footer a{color:#aaa}
   <div class="days" id="days"></div>
 </section>
 
-<footer class="band">Weather by <a href="https://open-meteo.com/">Open-Meteo</a>. Address search by <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> Nominatim. Alerts from the <a href="https://www.weather.gov/">National Weather Service</a>, with Esri and Iowa State University as backups. Radar from the <a href="https://mesonet.agron.iastate.edu/">Iowa Environmental Mesonet</a>. Refreshes every 10 minutes.</footer>
+<footer class="band">Weather by <a href="https://open-meteo.com/">Open-Meteo</a>, with <a href="https://www.weather.gov/">weather.gov</a> as the US backup. Address search by <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> Nominatim. Alerts from the <a href="https://www.weather.gov/">National Weather Service</a>, with Esri and Iowa State University as backups. Radar from the <a href="https://mesonet.agron.iastate.edu/">Iowa Environmental Mesonet</a>. Refreshes every 10 minutes.</footer>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
@@ -276,9 +276,9 @@ async function forecast(lat, lon) {
     `&minutely_15=precipitation,snowfall&forecast_minutely_15=12&hourly=temperature_2m,precipitation_probability,precipitation,is_day,wind_speed_10m,wind_gusts_10m&past_hours=24&forecast_hours=169` +
     `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&forecast_days=7` +
     `&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&timezone=auto&timeformat=unixtime`;
-  const r = await fetch(url);
-  if (!r.ok) throw new Error("The weather service didn't answer, try again shortly");
-  const j = await r.json();
+  let j;
+  try { j = await getJson(url, undefined, 12000); if (!j.current || !j.hourly || !j.daily) throw 0; }
+  catch { throw new Error("The weather service didn't answer, try again shortly"); }
   // Open-Meteo stamps each 15-minute amount with the END of its 15 minutes; store the start instead
   if (j.minutely_15) j.minutely_15.time = j.minutely_15.time.map(t => t - 900);
   return j;
@@ -286,12 +286,94 @@ async function forecast(lat, lon) {
 // Hourly rain, chance and gusts cover the hour BEFORE their time, so the hour starting at i is entry i + 1
 const ahead = (arr, i) => arr[i + 1] ?? null;
 
+// ---- backup forecast (the one behind weather.gov, US only, no key) ----
+// Used when Open-Meteo doesn't answer. Rebuilt in Open-Meteo's layout, so everything else works unchanged.
+// It has no 15-minute rain detail and no UV index.
+const NWS_ZONES = {E: "America/New_York", C: "America/Chicago", M: "America/Denver", P: "America/Los_Angeles", A: "America/Anchorage", H: "Pacific/Honolulu", V: "America/Puerto_Rico", G: "Pacific/Guam"};
+
+// Sunrise and sunset (unix seconds) for the day around a local noon; equal when the sun never rises
+function sunTimes(noon, lat, lon) {
+  const R = Math.PI / 180, sin = d => Math.sin(d * R), cos = d => Math.cos(d * R);
+  const js = Math.round(noon / 86400 + 2440587.5 - 2451545 + lon / 360) - lon / 360, m = (357.5291 + 0.98560028 * js) % 360;
+  const l = (m + 1.9148 * sin(m) + 0.02 * sin(2 * m) + 0.0003 * sin(3 * m) + 282.9372) % 360;
+  const mid = (2451545 + js + 0.0053 * sin(m) - 0.0069 * sin(2 * l) - 2440587.5) * 86400, sd = sin(l) * sin(23.44), cd = Math.sqrt(1 - sd * sd);
+  const c = (sin(-0.833) - sin(lat) * sd) / (cos(lat) * cd), half = c >= 1 ? 0 : c <= -1 ? 43200 : Math.acos(c) / R * 240;
+  return [Math.round(mid - half), Math.round(mid + half)];
+}
+
+// Weather code for some hours: the worst weather that is at least a real chance, otherwise the average cloud cover
+const CODE_RANK = [95, 66, 56, 75, 73, 71, 85, 65, 63, 61, 80, 53, 45];
+function nwsCode(hours) {
+  const codes = hours.filter(x => x.pop >= DRY_POP || x.kinds.some(k => /fog/.test(k.type))).flatMap(x => x.kinds.map(({type, how, amount}) => {
+    const heavy = how === "heavy", some = how === "moderate" || amount >= 0.1;
+    if (amount === "slight") return null;
+    return /thunder/.test(type) ? 95 : /freezing drizzle/.test(type) ? 56 : /freezing|sleet|ice/.test(type) ? 66 : /snow showers|flurries/.test(type) ? 85
+      : /snow|blizzard/.test(type) ? (heavy ? 75 : some ? 73 : 71) : /showers/.test(type) ? 80 : /rain/.test(type) ? (heavy ? 65 : some ? 63 : 61) : /drizzle/.test(type) ? 53 : /fog/.test(type) ? 45 : null;
+  }));
+  const worst = CODE_RANK.find(c => codes.includes(c));
+  if (worst) return worst;
+  const cloud = hours.reduce((a, x) => a + (x.cloud ?? 0), 0) / (hours.length || 1);
+  return cloud < 12 ? 0 : cloud < 35 ? 1 : cloud < 70 ? 2 : 3;
+}
+
+async function backupForecast(lat, lon) {
+  const base = `https://forecast.weather.gov/MapClick.php?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&FcstType=`;
+  const [xml, info] = await Promise.all([
+    fetch(base + "digitalDWML", {signal: AbortSignal.timeout(12000)}).then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); }),
+    getJson(base + "json", undefined, 12000).catch(() => null)]);
+  const doc = new DOMParser().parseFromString(xml, "text/xml");
+  const vals = q => [...doc.querySelectorAll(q + " > value")].map(v => v.textContent === "" ? null : +v.textContent);
+  const stamps = [...doc.querySelectorAll("start-valid-time")].map(x => x.textContent);
+  const temp = vals('temperature[type="hourly"]'), dew = vals('temperature[type="dew point"]'), chill = vals('temperature[type="wind chill"]'), heat = vals('temperature[type="heat index"]');
+  const wind = vals('wind-speed[type="sustained"]'), gust = vals('wind-speed[type="gust"]'), pop = vals("probability-of-precipitation"), qpf = vals("hourly-qpf"), rh = vals("humidity"), cloud = vals("cloud-amount");
+  const sky = [...doc.querySelectorAll("weather > weather-conditions")];
+  if (stamps.length < 24 || temp.length !== stamps.length) throw new Error("Unexpected answer");
+
+  const hours = stamps.map((s, i) => ({t: Date.parse(s) / 1000, date: s.slice(0, 10), off: s.slice(19), temp: temp[i], dew: dew[i], chill: chill[i], heat: heat[i], wind: wind[i], gust: gust[i],
+    pop: pop[i], amt: qpf[i], rh: rh[i], cloud: cloud[i],
+    kinds: [...(sky[i]?.querySelectorAll("value[weather-type]") || [])].map(v => ({type: v.getAttribute("weather-type"), how: v.getAttribute("intensity"), amount: v.getAttribute("coverage") === "slight chance" ? "slight" : qpf[i]}))}));
+  const [letter, dst] = (info?.location?.timezone || "").split("|"), offH = +hours[0].off.slice(0, 3);
+  const zone = letter === "M" && dst === "N" ? "America/Phoenix" : NWS_ZONES[letter] || `Etc/GMT${offH <= 0 ? "+" : "-"}${Math.abs(offH)}`;
+
+  const days = [...new Set(hours.map(x => x.date))].slice(0, 7).map(date => {
+    const list = hours.filter(x => x.date === date), start = Date.parse(`${date}T00:00:00${list[0].off}`) / 1000, temps = list.map(x => x.temp).filter(x => x != null);
+    const [rise, set] = sunTimes(start + 43200, lat, lon);
+    return {start, rise, set, lo: Math.min(...temps), hi: Math.max(...temps), code: nwsCode(list), pop: Math.max(...list.map(x => x.pop ?? 0))};
+  });
+  const isDay = t => { const [rise, set] = sunTimes(t, lat, lon); return t >= rise && t < set ? 1 : 0; };
+
+  // The nearest station can be days out of date, so use it only when recent, and only for what the forecast lacks
+  const nowS = Date.now() / 1000, o = info?.currentobservation, year = hours[0].date.slice(0, 4);
+  const seen = o?.Date ? Date.parse(o.Date.replace(/^(\d+ \w+) (\d+:\d+ [AP]M).*$/i, `$1 ${year} $2`) + " GMT" + hours[0].off.replace(":", "")) / 1000 : NaN;
+  const recent = Math.abs(nowS - seen) < 3 * 3600, obs = k => recent && isFinite(o[k]) && o[k] !== "" ? +o[k] : null;
+  const now = hours.findLast(x => x.t <= nowS) || hours[0], vis = obs("Visibility"), slp = obs("SLP"), lag = a => [null, ...a];
+  return {
+    backup: true, timezone: zone, current_units: {visibility: "m"},
+    timezone_abbreviation: new Intl.DateTimeFormat("en-US", {timeZone: zone, timeZoneName: "short"}).formatToParts(new Date()).find(x => x.type === "timeZoneName").value,
+    current: {temperature_2m: now.temp, apparent_temperature: now.chill ?? now.heat ?? now.temp, relative_humidity_2m: now.rh, dew_point_2m: now.dew, is_day: isDay(nowS), weather_code: nwsCode([now]),
+      cloud_cover: now.cloud, pressure_msl: slp && slp / IN_HG, wind_speed_10m: now.wind, wind_gusts_10m: now.gust ?? now.wind, visibility: vis == null ? null : vis * 1609.344, uv_index: null},
+    minutely_15: {time: [], precipitation: []},
+    // Open-Meteo stores rain, chance and gusts one entry later (the hour before), so shift them to match
+    hourly: {time: [...hours.map(x => x.t), hours.at(-1).t + 3600], temperature_2m: [...temp, temp.at(-1)], wind_speed_10m: [...wind, wind.at(-1)], is_day: [...hours.map(x => isDay(x.t)), 0],
+      precipitation_probability: lag(pop), precipitation: lag(qpf), wind_gusts_10m: lag(hours.map(x => x.gust ?? x.wind))},
+    daily: {time: days.map(d => d.start), weather_code: days.map(d => d.code), temperature_2m_min: days.map(d => d.lo), temperature_2m_max: days.map(d => d.hi),
+      precipitation_probability_max: days.map(d => d.pop), sunrise: days.map(d => d.rise), sunset: days.map(d => d.set)}
+  };
+}
+async function anyForecast(p) {
+  try { return await forecast(p.lat, p.lon); }
+  catch (e) {
+    if (!p.us) throw e;
+    try { return await backupForecast(p.lat, p.lon); } catch { throw new Error("Neither the main forecast service nor the backup is answering. Try again in a few minutes."); }
+  }
+}
+
 // ---- air quality (Open-Meteo air-quality model, free, no key); never fails the refresh ----
 const POLLUTANTS = [["pm2_5", "fine particles"], ["pm10", "dust"], ["ozone", "ozone"], ["nitrogen_dioxide", "traffic fumes"], ["sulphur_dioxide", "sulfur dioxide"], ["carbon_monoxide", "carbon monoxide"]];
 async function airQuality(lat, lon) {
   try {
-    const r = await fetch(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}&current=us_aqi,${POLLUTANTS.map(p => "us_aqi_" + p[0]).join(",")}`);
-    return r.ok ? r.json() : null;
+    const r = await fetch(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}&current=us_aqi,${POLLUTANTS.map(p => "us_aqi_" + p[0]).join(",")}`, {signal: AbortSignal.timeout(8000)});
+    return r.ok ? await r.json() : null;
   } catch { return null; }
 }
 // Same levels, advice and colours as the Windows app (Good/Moderate keep the normal value colour)
@@ -322,13 +404,13 @@ async function load(p) {
   status("Getting weather…");
   try {
     const airJob = airQuality(p.lat, p.lon);
-    data = await forecast(p.lat, p.lon);
+    data = await anyForecast(p);
     air = await airJob;
     TZ = data.timezone || "UTC";
     render();
     radarHome(p);
     loadAlerts(p);
-    status(`Updated at ${new Date().toLocaleTimeString([], {hour: "numeric", minute: "2-digit"})} your time. Updates automatically every 10 minutes.`);
+    status(`Updated at ${new Date().toLocaleTimeString([], {hour: "numeric", minute: "2-digit"})} your time${data.backup ? " from the backup forecast (weather.gov), because the main one isn't answering. The 15-minute rain chart and UV index aren't available from it" : ""}. Updates automatically every 10 minutes.`);
     try { localStorage.setItem(STORE, JSON.stringify(p)); } catch {}
   } catch (e) { status(e.message || "Something went wrong", true); }
 }
@@ -347,12 +429,12 @@ function render() {
   const pressure = c.pressure_msl * IN_HG;
   const visMi = u.visibility === "ft" ? c.visibility / 5280 : c.visibility / 1609.344;
   const rainRate = ((c.rain || 0) + (c.showers || 0)) * 4, snowRate = (c.snowfall || 0) * 4;
-  const precipNow = rainRate > 0 && snowRate > 0 ? `Rain ${rainRate.toFixed(2)}, snow ${snowRate.toFixed(2)} in/hr` : rainRate > 0 ? `Rain ${rainRate.toFixed(2)} in/hr` : snowRate > 0 ? `Snow ${snowRate.toFixed(2)} in/hr` : "None";
+  const precipNow = c.rain == null && c.showers == null && c.snowfall == null ? "N/A" : rainRate > 0 && snowRate > 0 ? `Rain ${rainRate.toFixed(2)}, snow ${snowRate.toFixed(2)} in/hr` : rainRate > 0 ? `Rain ${rainRate.toFixed(2)} in/hr` : snowRate > 0 ? `Snow ${snowRate.toFixed(2)} in/hr` : "None";
   const rise = d.sunrise[0], set = d.sunset[0], dayMin = Math.round((set - rise) / 60);
   const rows = [
     ["Humidity", num(c.relative_humidity_2m, 0, "%")], ["Dew point", num(c.dew_point_2m, 0, "°F")],
-    ["Pressure", num(pressure, 2, " inHg")], ["UV index", num(c.uv_index, 1, "")],
-    ["Cloud cover", num(c.cloud_cover, 0, "%")], ["Visibility", num(Math.min(visMi, 99), 1, " mi")],
+    ["Pressure", num(c.pressure_msl == null ? null : pressure, 2, " inHg")], ["UV index", num(c.uv_index, 1, "")],
+    ["Cloud cover", num(c.cloud_cover, 0, "%")], ["Visibility", num(c.visibility == null ? null : Math.min(visMi, 99), 1, " mi")],
     ["Wind", num(c.wind_speed_10m, 0, " mph")], ["Wind gusts", num(c.wind_gusts_10m, 0, " mph")],
     aqiRow(), ["Precipitation now", precipNow]
   ];
@@ -378,7 +460,7 @@ function tick() {
 function renderNextHour() {
   const m = data.minutely_15, nowS = Date.now() / 1000;
   const pts = m.time.map((t, i) => ({t, mm: (m.precipitation[i] || 0) * 25.4 * 4, snow: (m.snowfall?.[i] || 0) > 0})).filter(p => p.t + 900 > nowS).slice(0, 8);
-  if (!pts.length) { $("nhSay").textContent = "No short-range forecast available"; $("nhBars").innerHTML = ""; $("nhTicks").innerHTML = ""; return; }
+  if (!pts.length) { $("nhSay").textContent = data.backup ? "Not available from the backup forecast. The walk planner still shows the chance of rain hour by hour." : "No short-range forecast available"; $("nhBars").innerHTML = ""; $("nhTicks").innerHTML = ""; return; }
   const word = pts.some(p => p.snow) || data.current.temperature_2m <= 32 ? "Snow" : "Rain";
   const mins = t => Math.max(1, Math.round((t - nowS) / 60));
   const wet = p => p.mm >= WET_MM, span = pts.length === 8 ? "2 hours" : `${pts.length * 15} min`;
