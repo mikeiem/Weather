@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Change this on every update: open pages compare it with the live copy and offer to reload -->
-<meta name="app-version" content="2026-12-27a">
+<meta name="app-version" content="2026-12-28a">
 <title>Weather</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
@@ -34,6 +34,7 @@ button:hover{border-color:var(--val)}
 input:focus-visible,button:focus-visible{outline:2px solid var(--val);outline-offset:2px}
 #status{min-height:1.5em;margin:6px 0 0;color:var(--dim);font-size:14px}
 #status.err{color:var(--alert)}
+#status.warn{color:#ffb347}#status button{min-height:36px;padding:0 12px;font-size:14px;margin:4px 0 0 6px}
 #ptr{position:fixed;top:0;left:50%;z-index:2000;transform:translate(-50%,-100%);padding:8px 16px;border-radius:0 0 10px 10px;background:#1e1e1e;border:1px solid #555;border-top:0;color:var(--ink);font-size:15px;pointer-events:none;transition:transform .2s}
 #ptr.ready{color:#000;background:var(--val);border-color:var(--val)}
 #newver{display:none;white-space:nowrap;position:fixed;left:50%;bottom:16px;z-index:2000;transform:translateX(-50%);font-weight:600;background:var(--val);color:#000;border-color:var(--val);box-shadow:0 4px 18px #000}
@@ -205,7 +206,7 @@ footer a{color:#aaa}
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const REFRESH_MS = 10 * 60 * 1000, DRY_POP = 30, WET_MM = 0.1, MOD_MM = 2.5, HEAVY_MM = 7.6, IN_HG = 0.0295299830714;
-const STORE = "weatherWeb.place", DEFAULT = "Indianapolis, Indiana";
+const STORE = "weatherWeb.place", DEFAULT = "Indianapolis, Indiana", ROUGH_M = 1000;
 
 const WMO = {0:["Clear sky","clear"],1:["Mainly clear","clear"],2:["Partly cloudy","partly"],3:["Overcast","cloud"],45:["Fog","fog"],48:["Freezing fog","fog"],
  51:["Light drizzle","rain"],53:["Drizzle","rain"],55:["Heavy drizzle","rain"],56:["Freezing drizzle","rain"],57:["Heavy freezing drizzle","rain"],
@@ -589,8 +590,24 @@ $("f").addEventListener("submit", async e => {
 $("me").onclick = () => {
   if (!navigator.geolocation) { status("This browser can't share your location", true); return; }
   status("Asking for your location…");
-  navigator.geolocation.getCurrentPosition(async pos => { const p = await reverse(pos.coords.latitude, pos.coords.longitude); $("q").value = p.label; load(p); },
-    () => status("Location permission was declined. Type an address instead.", true), {timeout: 15000});
+  navigator.geolocation.getCurrentPosition(async pos => {
+    const p = await reverse(pos.coords.latitude, pos.coords.longitude);
+    const use = async () => { $("q").value = p.label; await load(p); };
+    // Wi-Fi or GPS is good to well under 1 km. Anything vaguer is usually a guess from the internet
+    // address, which is wrong with a VPN on (and may still claim to be within 2 km).
+    if (pos.coords.accuracy <= ROUGH_M) { use(); return; }
+    const why = `This device could only guess where you are: ${p.label}. The guess is often wrong with a VPN on or Wi-Fi off.`;
+    const known = place && place.q !== DEFAULT;
+    if (!known) await use();
+    status(known ? `${why} Still showing ${place.label}. Type your address or ZIP code for the right spot, or` : `${why} If that's not right, type your address or ZIP code.`);
+    $("status").className = "warn";
+    if (known) {
+      const b = document.createElement("button");
+      b.type = "button"; b.textContent = `Use ${p.label}`; b.onclick = use;
+      $("status").append(b);
+    }
+  }, err => status(err.code === 1 ? "Location permission is off for this page. Type an address instead." : "This device couldn't find your location. Type an address instead.", true),
+    {timeout: 15000, enableHighAccuracy: true});
 };
 // ---- fresh copies on phones ----
 // Phones (iPhone Safari, and Home Screen web apps, which have no reload button)
