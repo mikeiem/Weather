@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Change this on every update: open pages compare it with the live copy and offer to reload -->
-<meta name="app-version" content="2026-12-28c">
+<meta name="app-version" content="2026-12-28d">
 <title>Weather</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
@@ -103,15 +103,18 @@ dd{margin:0;font-size:18px;color:var(--val);font-variant-numeric:tabular-nums;ov
 .drow .lo{color:var(--dim);text-align:right}.drow .hi{color:var(--val)}
 .drow small{display:none}
 .dhead{padding-bottom:4px}.dhead .lo,.dhead .hi{color:var(--dim);font-size:14px}
-.plot{position:relative;height:58px;cursor:crosshair;background:linear-gradient(90deg,var(--line) 1px,transparent 1px) 0 0/25% 100%;border-right:1px solid var(--line)}
+.plot{position:relative;height:58px;cursor:crosshair}
+/* a line every 3 hours, drawn over the chart so the colours and rain bars never hide it */
+.plot .grid i{position:absolute;top:0;bottom:0;width:1px;margin-left:-.5px;background:rgba(255,255,255,.24);pointer-events:none}
 .plot svg{position:absolute;inset:0;width:100%;height:100%;display:block}
 .plot .nowl,.plot .cur{position:absolute;top:0;bottom:0;width:0;pointer-events:none}
 .plot .nowl{border-left:2px dashed var(--val)}
 .plot .cur{border-left:1px solid #fff;display:none}
 .daxis{border-bottom:0}
-.daxis .dt{position:relative;height:24px;font-size:13px;color:var(--dim)}
-.daxis .dt span{position:absolute;top:4px;transform:translateX(-50%);white-space:nowrap}
-.daxis .dt span:first-child{transform:none}.daxis .dt span:last-child{transform:translateX(-100%)}
+.dt{position:relative;height:24px;font-size:13px;color:var(--dim)}
+.dt span{position:absolute;top:4px;transform:translateX(-50%);white-space:nowrap}
+.dhead{align-items:end}.dt.ph{display:none}
+.dt span:first-child{transform:none}.dt span:last-child{transform:translateX(-100%)}
 .alert{border:1px solid var(--alert);background:#1f0d0a;border-radius:10px;padding:14px 16px;margin-top:10px}
 .alert h3{margin:0;color:var(--alert);font-size:19px}
 .alert p{margin:4px 0}
@@ -121,12 +124,14 @@ dd{margin:0;font-size:18px;color:var(--val);font-variant-numeric:tabular-nums;ov
 footer{color:#777;font-size:13px}
 footer a{color:#aaa}
 @media(max-width:1100px){.main{grid-template-columns:minmax(0,1fr)}#map{flex:none;height:min(62vh,460px)}}
+/* stack each day above its chart when there is no room beside it for all nine times */
+@media(max-width:1023px){.drow{grid-template-columns:3.6em 2.2em minmax(0,1fr) auto auto;gap:4px 10px;padding-top:8px}.drow .plot,.drow .dt{grid-column:1/-1;order:9}
+.drow small{display:block;color:var(--dim);font-size:12px;line-height:1.1}.drow .lo,.drow .hi{text-align:right;line-height:1.25}.drow .cname{line-height:1.25}.dhead,.daxis>span{display:none}.dt.ph{display:block;order:8;margin-bottom:-4px}.dt span{font-size:0}.dt span::after{content:attr(data-s);font-size:13px}.daxis{padding-top:0}}
 @media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:760px){dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:640px){.hero{grid-template-columns:minmax(0,1fr)}.clock{border-left:0;padding-left:0;border-top:1px solid var(--line);padding-top:14px}.place{white-space:normal}
 .walk{grid-template-columns:repeat(6,minmax(0,1fr))}
-.drow{grid-template-columns:3.6em 2.2em minmax(0,1fr) auto auto;gap:4px 10px;padding-top:8px}.drow .plot,.drow .dt{grid-column:1/-1;order:9}
-.drow small{display:block;color:var(--dim);font-size:12px;line-height:1.1}.drow .lo,.drow .hi{text-align:right;line-height:1.25}.drow .cname{line-height:1.25}.dhead,.daxis>span,.dt .minor{display:none}.daxis{padding-top:0}#dayRead{min-height:5em}}
+#dayRead{min-height:5em}}
 </style>
 </head>
 <body>
@@ -532,6 +537,11 @@ const peak = (list, k) => { const v = list.map(x => x[k]).filter(x => x != null)
 const inches = v => v < 0.005 ? "None" : v.toFixed(2) + " in";
 const dayName = (d, i) => i ? `${fmt(d.start + 43200, {weekday: "short"})} ${fmt(d.start + 43200, {day: "numeric"})}` : "Today";
 
+// Times shown above and below the charts, with a line down every chart at each one. Phones use the short names.
+const HOURS = [0, 3, 6, 9, 12, 15, 18, 21, 24];
+const hourName = h => h % 24 === 0 ? "12 AM" : h === 12 ? "Noon" : `${h % 12} ${h < 12 ? "AM" : "PM"}`;
+const hourAxis = cls => `<div class="dt ${cls}">${HOURS.map(h => `<span data-s="${hourName(h).replace(/ (.)M/, (_, c) => c.toLowerCase())}" style="left:${h / 24 * 100}%">${hourName(h)}</span>`).join("")}</div>`;
+
 function dayPlot(day, i, scale) {
   const line = pts => pts.map(([x, y], n) => `${n ? "L" : "M"}${x} ${y.toFixed(1)}`).join("");
   const area = pts => pts.length ? `${line(pts)}L${pts.at(-1)[0]} 100L${pts[0][0]} 100Z` : "";
@@ -551,7 +561,7 @@ function dayPlot(day, i, scale) {
     body = `<path d="${area(w)}" fill="#5fb4ff" opacity=".6"/><path d="${line(g)}" fill="none" stroke="#fff" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
   }
   const at = (Date.now() / 1000 - day.start) / 864, now = at >= 0 && at <= 100 && i === 0 ? `<div class="nowl" title="Now" style="left:${at}%"></div>` : "";
-  return `<div class="plot" data-d="${i}"><svg viewBox="0 0 24 100" preserveAspectRatio="none" aria-hidden="true">${body}</svg>${now}<div class="cur"></div></div>`;
+  return `<div class="plot" data-d="${i}"><svg viewBox="0 0 24 100" preserveAspectRatio="none" aria-hidden="true">${body}</svg><div class="grid">${HOURS.map(h => `<i style="left:${h / 24 * 100}%"></i>`).join("")}</div>${now}<div class="cur"></div></div>`;
 }
 
 function renderDays() {
@@ -566,12 +576,10 @@ function renderDays() {
       : dayMode === "rain" ? [inches(d.hours.reduce((a, x) => a + (x.amt || 0), 0)), num(pop, 0, "%")]
       : [num(peak(d.hours, "wind"), 0, " mph"), num(peak(d.hours, "gust"), 0, " mph")];
     return `<div class="drow"><span>${dayName(d, i)}</span>${icon(kind, true)}<span class="cname">${desc}</span>` +
-      `<span class="lo"><small>${h1} </small>${l}</span>${dayPlot(d, i, scale)}<span class="hi"><small>${h2} </small>${r}</span></div>`;
+      `<span class="lo"><small>${h1} </small>${l}</span>${i ? "" : hourAxis("ph")}${dayPlot(d, i, scale)}<span class="hi"><small>${h2} </small>${r}</span></div>`;
   });
-  const hourName = h => h % 24 === 0 ? "12 AM" : h === 12 ? "Noon" : `${h % 12} ${h < 12 ? "AM" : "PM"}`;
-  const axis = [0, 3, 6, 9, 12, 15, 18, 21, 24].map(h => `<span class="${h % 6 ? "minor" : ""}" style="left:${h / 24 * 100}%">${hourName(h)}</span>`).join("");
-  $("days").innerHTML = `<div class="drow dhead"><span></span><span></span><span></span><span class="lo">${h1}</span><span></span><span class="hi">${h2}</span></div>` +
-    rows.join("") + `<div class="drow daxis"><span></span><span></span><span></span><span></span><div class="dt">${axis}</div><span></span></div>`;
+  $("days").innerHTML = `<div class="drow dhead"><span></span><span></span><span></span><span class="lo">${h1}</span>${hourAxis("")}<span class="hi">${h2}</span></div>` +
+    rows.join("") + `<div class="drow daxis"><span></span><span></span><span></span><span></span>${hourAxis("")}<span></span></div>`;
 }
 
 function readHour(e) {
